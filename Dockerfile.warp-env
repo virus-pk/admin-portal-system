@@ -1,0 +1,68 @@
+# Multi-stage build for admin-portal-system
+FROM ubuntu:22.04
+
+# Prevent interactive prompts during package installation
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    # Build essentials
+    build-essential \
+    curl \
+    wget \
+    git \
+    vim \
+    # Python dependencies
+    python3.11 \
+    python3.11-dev \
+    python3.11-venv \
+    python3-pip \
+    # PostgreSQL server, client and development libraries
+    postgresql \
+    postgresql-contrib \
+    libpq-dev \
+    # Node.js dependencies
+    ca-certificates \
+    gnupg \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set Python 3.11 as default
+RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1 \
+    && update-alternatives --install /usr/bin/python python /usr/bin/python3.11 1
+
+# Upgrade pip
+RUN python3 -m pip install --upgrade pip
+
+# Install Node.js 20.x
+RUN mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update \
+    && apt-get install -y nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Verify installations
+RUN python3 --version && \
+    node --version && \
+    npm --version && \
+    psql --version
+
+# Configure PostgreSQL
+RUN mkdir -p /var/run/postgresql && chown -R postgres:postgres /var/run/postgresql
+USER postgres
+RUN /usr/lib/postgresql/*/bin/initdb -D /var/lib/postgresql/data
+USER root
+
+# Create a startup script for PostgreSQL
+RUN echo '#!/bin/bash\n\
+su - postgres -c "/usr/lib/postgresql/*/bin/pg_ctl -D /var/lib/postgresql/data -l /var/log/postgresql.log start"\n\
+sleep 2\n\
+su - postgres -c "psql -c \"CREATE DATABASE admin_portal;\"" || true\n\
+exec "$@"' > /usr/local/bin/start-postgres.sh && \
+    chmod +x /usr/local/bin/start-postgres.sh
+
+# Set working directory
+WORKDIR /workspace
+
+# Set default shell
+CMD ["/bin/bash"]
